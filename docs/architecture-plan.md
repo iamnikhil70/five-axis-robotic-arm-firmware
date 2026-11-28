@@ -4,6 +4,9 @@
 for the placeholder ESP32 board. Simulation and hardware tests remain unverified;
 see `implementation-status.md`.
 
+The Phase 2 AS5600/TCA9548A subsystem is also implemented and mock-tested. It
+has not been electrically or physically tested.
+
 ## 1. Repository inspection
 
 The reference repository is [iamnikhil70/ros2-robotic-arm-simulation](https://github.com/iamnikhil70/ros2-robotic-arm-simulation). Its README and selected source files describe two separate milestones:

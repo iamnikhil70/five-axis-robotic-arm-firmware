@@ -20,6 +20,17 @@ class ICanBus {
   virtual bool receive(CanFrame& frame) = 0;
 };
 
+class II2cBus {
+ public:
+  virtual ~II2cBus() = default;
+  virtual bool begin(int sda_gpio, int scl_gpio, std::uint32_t frequency_hz) = 0;
+  virtual bool write(std::uint8_t address, const std::uint8_t* data,
+                     std::size_t length) = 0;
+  virtual bool writeRead(std::uint8_t address, const std::uint8_t* write_data,
+                         std::size_t write_length, std::uint8_t* read_data,
+                         std::size_t read_length) = 0;
+};
+
 class IEncoder {
  public:
   virtual ~IEncoder() = default;

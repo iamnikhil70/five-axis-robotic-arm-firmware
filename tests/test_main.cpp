@@ -4,7 +4,9 @@
 #include <limits>
 
 #include "robot/can_protocol.hpp"
+#include "robot/as5600.hpp"
 #include "robot/config.hpp"
+#include "robot/encoder_layout.hpp"
 #include "robot/mocks.hpp"
 #include "robot/node_bootstrap.hpp"
 #include "robot/differential.hpp"
@@ -132,6 +134,101 @@ void testPortableMathPrimitives() {
   CHECK(std::abs(motors[0] - 2.6) < 1e-12);
   CHECK(std::abs(motors[1] - 1.3) < 1e-12);
 }
+
+void queueValidAngle(robot::mock::I2cBus& bus, std::uint16_t raw) {
+  bus.queueResponse({0x20});
+  bus.queueResponse({static_cast<std::uint8_t>((raw >> 8) & 0x0F),
+                     static_cast<std::uint8_t>(raw & 0xFF)});
+}
+
+void testAs5600InitializationAndWraparound() {
+  robot::mock::I2cBus bus;
+  CHECK(robot::initializeI2c(bus, {21, 22, 400000}));
+  CHECK(bus.started && bus.sda_gpio == 21 && bus.scl_gpio == 22 &&
+        bus.frequency_hz == 400000);
+  robot::mock::Clock clock;
+  robot::As5600Config config{};
+  config.multiplexer_channel = 3;
+  config.stale_timeout_us = 100;
+  robot::As5600Encoder encoder(bus, clock, config);
+  bus.queueResponse({0x20});
+  CHECK(encoder.begin());
+  CHECK(bus.transactions[0].address == 0x70 &&
+        bus.transactions[0].written[0] == 0x08);
+
+  queueValidAngle(bus, 4090);
+  robot::EncoderReading first{};
+  CHECK(encoder.read(first) == robot::EncoderReadStatus::Ok);
+  queueValidAngle(bus, 5);
+  robot::EncoderReading second{};
+  CHECK(encoder.read(second) == robot::EncoderReadStatus::Ok);
+  CHECK(second.position_radians > first.position_radians);
+  CHECK(std::abs((second.position_radians - first.position_radians) -
+                 robot::As5600Encoder::countsToRadians(11)) < 1e-12);
+  CHECK(!encoder.isStale());
+  CHECK(encoder.healthStatus() == robot::EncoderReadStatus::Ok);
+  clock.advance(101);
+  CHECK(encoder.isStale());
+  CHECK(encoder.healthStatus() == robot::EncoderReadStatus::Stale);
+}
+
+void testAs5600OffsetDirectionAndInvalidData() {
+  robot::mock::I2cBus bus;
+  CHECK(robot::initializeI2c(bus, {4, 5, 100000}));
+  robot::mock::Clock clock;
+  robot::As5600Config config{};
+  config.multiplexer_channel = 1;
+  config.zero_offset_rad = robot::kTwoPi / 4.0;
+  config.direction = -1;
+  robot::As5600Encoder encoder(bus, clock, config);
+  bus.queueResponse({0x20});
+  CHECK(encoder.begin());
+  queueValidAngle(bus, 2048);
+  robot::EncoderReading reading{};
+  CHECK(encoder.read(reading) == robot::EncoderReadStatus::Ok);
+  CHECK(std::abs(reading.position_radians + robot::kTwoPi / 4.0) < 1e-12);
+
+  bus.queueResponse({0x00});
+  CHECK(encoder.read(reading) == robot::EncoderReadStatus::MagnetNotDetected);
+  bus.queueResponse({0x30});
+  CHECK(encoder.read(reading) == robot::EncoderReadStatus::MagnetTooWeak);
+  bus.queueResponse({0x28});
+  CHECK(encoder.read(reading) == robot::EncoderReadStatus::MagnetTooStrong);
+  bus.queueResponse({0x20});
+  bus.queueResponse({0xF0, 0x01});
+  CHECK(encoder.read(reading) == robot::EncoderReadStatus::InvalidRawAngle);
+  bus.read_result = false;
+  CHECK(encoder.read(reading) == robot::EncoderReadStatus::BusError);
+
+  robot::As5600Config invalid{};
+  robot::As5600Encoder invalid_encoder(bus, clock, invalid);
+  CHECK(!invalid_encoder.begin());
+}
+
+void testAs5600Calibration() {
+  robot::As5600Calibration calibration;
+  CHECK(calibration.addRawSample(4090));
+  CHECK(calibration.addRawSample(6));
+  CHECK(!calibration.addRawSample(4096));
+  CHECK(calibration.sampleCount() == 2);
+  double offset = 123.0;
+  CHECK(calibration.zeroOffsetRadians(0.0, offset));
+  CHECK(std::abs(offset) < 1e-12 || std::abs(offset - robot::kTwoPi) < 1e-12);
+  int direction = 0;
+  CHECK(robot::As5600Calibration::directionFromMovement(4090, 10, true, direction));
+  CHECK(direction == 1);
+  CHECK(robot::As5600Calibration::directionFromMovement(10, 4090, true, direction));
+  CHECK(direction == -1);
+  CHECK(!robot::As5600Calibration::directionFromMovement(10, 10, true, direction));
+
+  auto arm = robot::armEncoderPlaceholders();
+  CHECK(!robot::validateEncoderLayout(arm));
+  for (std::size_t i = 0; i < arm.size(); ++i)
+    arm[i].multiplexer_channel = static_cast<int>(i);
+  CHECK(robot::validateEncoderLayout(arm));
+  arm[2].multiplexer_channel = arm[1].multiplexer_channel;
+  CHECK(!robot::validateEncoderLayout(arm));
+}
 }  // namespace
 
 int main() {
@@ -141,7 +238,10 @@ int main() {
   testSyncAndFault();
   testConfigAndSafeBootstrap();
   testPortableMathPrimitives();
-  if (failures == 0) std::cout << "All Phase 1 host tests passed\n";
+  testAs5600InitializationAndWraparound();
+  testAs5600OffsetDirectionAndInvalidData();
+  testAs5600Calibration();
+  if (failures == 0) std::cout << "All Phase 1 and Phase 2 host tests passed\n";
   return failures == 0 ? 0 : 1;
 }
 

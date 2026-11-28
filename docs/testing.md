@@ -11,6 +11,9 @@ Run `./scripts/run-host-tests.sh`. It compiles one C++17 executable with strict 
 - default-invalid and valid PID/joint configuration behavior;
 - safe bootstrap with output disable before configuration checks;
 - mock interfaces, PID output saturation and configurable differential math.
+- I2C initialization and TCA9548A one-hot channel selection;
+- AS5600 wraparound, offset, direction, magnet/error status and stale timing;
+- circular-mean encoder calibration across the raw-angle boundary.
 
 These tests do not simulate mechanics, bus timing, ESP32 peripherals, electrical behavior or safety hardware.
 

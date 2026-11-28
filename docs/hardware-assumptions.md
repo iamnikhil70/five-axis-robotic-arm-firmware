@@ -15,3 +15,8 @@ Required before hardware work:
 
 `esp32dev` in `platformio.ini` is a toolchain placeholder, not a final board selection. The firmware entry points do not configure output pins.
 
+All five AS5600 devices have fixed address `0x36`. The implemented layout
+therefore requires a TCA9548A (or an explicitly reviewed equivalent isolation
+scheme) with a unique channel per encoder. See `encoders.md`; channel and GPIO
+placeholders intentionally fail validation until populated.
+

@@ -1,12 +1,21 @@
 # Five-Axis Robotic Arm Firmware
 
-Phase 1 firmware foundation for a distributed five-axis, stepper-driven arm. The repository now provides a portable C++ core, three separate ESP32 PlatformIO targets, safe-disabled controller entry points, mock hardware interfaces, and host unit tests. It does **not** provide commissioned motor control.
+Firmware foundation for a distributed five-axis, stepper-driven arm. Phase 1
+provides the portable core and safe-disabled controller targets. Phase 2 adds a
+portable AS5600/TCA9548A encoder subsystem with host tests. It does **not**
+provide commissioned motor control.
 
 ## Safety and scope
 
 All motor outputs remain disabled. GPIO assignments, motor/driver data, transmission ratios, mechanical limits, encoder offsets, CAN wiring, and wrist differential coefficients are unresolved placeholders. A successful compile or host test is not a hardware test. CAN STOP is not a certified emergency stop; independent physical emergency-stop and power/driver isolation are required.
 
 Phase 1 includes checked data/configuration types, state and fault definitions, Classical CAN serialization, portable PID calculation and differential-mapping primitives, hardware interfaces/mocks, and initialization gating. It intentionally excludes trajectory generation, complete controller loops, kinematics, ROS integration, calibration, homing, RMT/TWAI drivers, and hardware commissioning.
+
+Phase 2 includes explicit ESP32 I2C initialization, TCA9548A channel selection,
+AS5600 raw/status reads, radians conversion, multi-turn unwrapping, offset and
+direction transforms, stale detection, and circular-mean zero calibration.
+Arm and wrist layouts reserve three and two independently multiplexed sensors.
+See [docs/encoders.md](docs/encoders.md).
 
 ## Structure
 
@@ -53,6 +62,7 @@ The proposed contract is Classical CAN 2.0A, 11-bit identifiers, payloads up to 
 | PID calculation primitive | Yes | Host: yes | Yes | No plant model | No | Gains, scheduling, control loop |
 | Wrist differential mapper | Yes | Host: yes | Yes | Math only | No | Measured matrix and offsets |
 | Hardware interfaces/mocks | Yes | Host: yes | Yes | Mock behavior only | No | ESP32 backends |
+| AS5600/TCA9548A subsystem | Yes | Host and all ESP32 targets: yes | Yes | I2C mocks only | No | GPIO/channel assignment and physical validation |
 | Controller entry points | Safe-disabled stubs | All three placeholder targets pass | Bootstrap gating host-tested | No | No | Board, GPIO, TWAI/RMT/encoder integration |
 | Trajectory/kinematics/ROS | No | No | No | No | No | Later phases |
 
