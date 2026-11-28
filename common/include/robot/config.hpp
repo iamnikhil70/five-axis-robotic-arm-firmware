@@ -43,6 +43,12 @@ struct JointConfig {
   double max_position_rad{kUnknownValue};
   double encoder_offset_rad{kUnknownValue};
   double max_step_rate_hz{kUnknownValue};
+  double max_velocity_rad_s{kUnknownValue};
+  double max_acceleration_rad_s2{kUnknownValue};
+  double control_loop_hz{kUnknownValue};
+  double position_tolerance_rad{kUnknownValue};
+  double max_following_error_rad{kUnknownValue};
+  std::uint16_t microsteps{0};
   bool direction_inverted{false};
   bool enable_active_low{true};
   PIDConfig pid{};
@@ -57,6 +63,15 @@ struct JointConfig {
            min_position_rad < max_position_rad &&
            std::isfinite(encoder_offset_rad) &&
            std::isfinite(max_step_rate_hz) && max_step_rate_hz > 0.0 &&
+           std::isfinite(max_velocity_rad_s) && max_velocity_rad_s > 0.0 &&
+           std::isfinite(max_acceleration_rad_s2) &&
+           max_acceleration_rad_s2 > 0.0 &&
+           std::isfinite(control_loop_hz) && control_loop_hz > 0.0 &&
+           std::isfinite(position_tolerance_rad) &&
+           position_tolerance_rad >= 0.0 &&
+           std::isfinite(max_following_error_rad) &&
+           max_following_error_rad > position_tolerance_rad &&
+           microsteps > 0 &&
            pid.valid();
   }
 };

@@ -14,6 +14,10 @@ Run `./scripts/run-host-tests.sh`. It compiles one C++17 executable with strict 
 - I2C initialization and TCA9548A one-hot channel selection;
 - AS5600 wraparound, offset, direction, magnet/error status and stale timing;
 - circular-mean encoder calibration across the raw-angle boundary.
+- velocity/acceleration limiting and invalid timing;
+- the specified joint velocity PID law, filtering, saturation and anti-windup;
+- STEP/DIR polarity, enable safety, gear/microstep conversion and rate rejection;
+- position tolerance, maximum following error, and fault-driven disable behavior.
 
 These tests do not simulate mechanics, bus timing, ESP32 peripherals, electrical behavior or safety hardware.
 

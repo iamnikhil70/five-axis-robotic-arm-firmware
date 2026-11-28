@@ -20,3 +20,8 @@ therefore requires a TCA9548A (or an explicitly reviewed equivalent isolation
 scheme) with a unique channel per encoder. See `encoders.md`; channel and GPIO
 placeholders intentionally fail validation until populated.
 
+Phase 3 additionally requires verified STEP/DIR/enable GPIOs and polarity,
+motor full-step angle, microstep switch settings, transmission ratio, driver
+minimum pulse width, maximum reliable pulse frequency, and joint velocity and
+acceleration bounds. Compilation does not validate any of these values.
+

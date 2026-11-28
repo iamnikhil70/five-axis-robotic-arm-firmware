@@ -124,5 +124,22 @@ class PulseGenerator final : public IPulseGenerator {
   double rate_hz{0.0};
 };
 
+class Gpio final : public IGpio {
+ public:
+  bool configureOutput(int gpio, bool initial_high) override {
+    if (!configure_result || gpio < 0) return false;
+    values[gpio] = initial_high;
+    return true;
+  }
+  bool write(int gpio, bool high) override {
+    if (!write_result || values.find(gpio) == values.end()) return false;
+    values[gpio] = high;
+    return true;
+  }
+  bool configure_result{true};
+  bool write_result{true};
+  std::map<int, bool> values;
+};
+
 }  // namespace robot::mock
 

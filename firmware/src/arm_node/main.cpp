@@ -1,9 +1,12 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp32-hal-rmt.h>
 
 #include "robot/encoder_layout.hpp"
 #include "robot/esp32_clock.hpp"
 #include "robot/esp32_i2c_bus.hpp"
+#include "robot/esp32_gpio.hpp"
+#include "robot/esp32_rmt_pulse_generator.hpp"
 
 namespace {
 auto encoder_configs = robot::armEncoderPlaceholders();

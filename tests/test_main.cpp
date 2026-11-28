@@ -8,6 +8,9 @@
 #include "robot/config.hpp"
 #include "robot/encoder_layout.hpp"
 #include "robot/mocks.hpp"
+#include "robot/joint_controller.hpp"
+#include "robot/motion_limit.hpp"
+#include "robot/step_dir_motor.hpp"
 #include "robot/node_bootstrap.hpp"
 #include "robot/differential.hpp"
 #include "robot/pid.hpp"
@@ -229,6 +232,108 @@ void testAs5600Calibration() {
   arm[2].multiplexer_channel = arm[1].multiplexer_channel;
   CHECK(!robot::validateEncoderLayout(arm));
 }
+
+robot::JointConfig validJointConfig() {
+  robot::JointConfig config{};
+  config.id = robot::JointId::J1;
+  config.step_gpio = 10;
+  config.direction_gpio = 11;
+  config.enable_gpio = 12;
+  config.encoder_bus_channel = 0;
+  config.motor_step_angle_deg = 1.8;
+  config.gear_ratio = 10.0;
+  config.min_position_rad = -2.0;
+  config.max_position_rad = 2.0;
+  config.encoder_offset_rad = 0.0;
+  config.max_step_rate_hz = 20000.0;
+  config.max_velocity_rad_s = 2.0;
+  config.max_acceleration_rad_s2 = 10.0;
+  config.control_loop_hz = 100.0;
+  config.position_tolerance_rad = 0.01;
+  config.max_following_error_rad = 0.5;
+  config.microsteps = 16;
+  config.pid = {2.0, 0.5, 0.25, 0.0, -2.0, 2.0, -1.0, 1.0};
+  return config;
+}
+
+void testVelocityAccelerationLimiter() {
+  robot::VelocityAccelerationLimiter limiter(2.0, 4.0);
+  double velocity = 0.0;
+  CHECK(limiter.update(10.0, 0.1, velocity));
+  CHECK(std::abs(velocity - 0.4) < 1e-12);
+  CHECK(limiter.update(10.0, 1.0, velocity));
+  CHECK(std::abs(velocity - 2.0) < 1e-12);
+  CHECK(limiter.update(-2.0, 0.25, velocity));
+  CHECK(std::abs(velocity - 1.0) < 1e-12);
+  CHECK(!limiter.update(0.0, 0.0, velocity));
+}
+
+void testVelocityPidLawAndAntiWindup() {
+  robot::PIDConfig config{2.0, 1.0, 0.5, 0.0, -1.0, 1.0, -0.5, 0.5};
+  robot::PIDController pid(config);
+  double output = 0.0;
+  CHECK(pid.updateVelocityCommand(0.1, 0.2, 0.3, 0.1, output));
+  CHECK(std::abs(output - 0.41) < 1e-12);
+  pid.reset();
+  CHECK(pid.updateVelocityCommand(10.0, 0.0, 0.0, 0.1, output));
+  CHECK(output == 1.0);
+  CHECK(pid.integralTerm() == 0.0);
+
+  robot::PIDConfig filtered{0.0, 0.0, 1.0, 2.0, -10.0, 10.0, -1.0, 1.0};
+  robot::PIDController derivative(filtered);
+  CHECK(derivative.updateVelocityCommand(0.0, 0.0, 0.0, 0.01, output));
+  CHECK(derivative.updateVelocityCommand(0.0, 1.0, 0.0, 0.01, output));
+  CHECK(derivative.filteredMeasuredVelocity() > 0.0 &&
+        derivative.filteredMeasuredVelocity() < 1.0);
+  CHECK(output < 0.0);
+}
+
+void testStepDirMotorAndJointController() {
+  const auto joint_config = validJointConfig();
+  robot::mock::Gpio gpio;
+  robot::mock::PulseGenerator pulses;
+  robot::StepDirConfig motor_config{
+      joint_config.direction_gpio, joint_config.enable_gpio,
+      joint_config.direction_inverted, joint_config.enable_active_low,
+      joint_config.motor_step_angle_deg, joint_config.microsteps,
+      joint_config.gear_ratio, joint_config.max_step_rate_hz};
+  robot::StepDirMotor motor(gpio, pulses, motor_config);
+  CHECK(motor.begin());
+  CHECK(!motor.enabled() && gpio.values[joint_config.enable_gpio]);
+  CHECK(!motor.commandJointVelocity(0.1));
+  CHECK(motor.setEnabled(true));
+  CHECK(motor.commandJointVelocity(0.1));
+  CHECK(gpio.values[joint_config.direction_gpio]);
+  CHECK(std::abs(motor.lastStepRateHz() - 509.2958178940651) < 1e-9);
+  CHECK(motor.commandJointVelocity(-0.1));
+  CHECK(!gpio.values[joint_config.direction_gpio]);
+  CHECK(!motor.commandJointVelocity(10.0));
+  CHECK(!pulses.enabled() && motor.lastStepRateHz() == 0.0);
+  motor.disable();
+  CHECK(!motor.enabled() && !pulses.enabled());
+
+  robot::mock::Gpio control_gpio;
+  robot::mock::PulseGenerator control_pulses;
+  robot::StepDirMotor control_motor(control_gpio, control_pulses, motor_config);
+  robot::JointController controller(joint_config, control_motor);
+  CHECK(controller.begin());
+  CHECK(controller.setActive(true));
+  robot::JointControlResult result{};
+  CHECK(controller.update({0.1, 0.3}, 0.0, 0.2, 0.01, result));
+  CHECK(std::abs(result.requested_velocity_rad_s - 0.4505) < 1e-12);
+  CHECK(std::abs(result.limited_velocity_rad_s - 0.1) < 1e-12);
+  CHECK(result.error_state == robot::PositionErrorState::Tracking);
+  CHECK(result.commanded);
+
+  CHECK(!controller.update({1.0, 0.0}, 0.0, 0.0, 0.01, result));
+  CHECK(result.error_state == robot::PositionErrorState::FollowingError);
+  CHECK(!controller.active() && !control_motor.enabled());
+
+  robot::PositionErrorMonitor monitor(0.01, 0.5);
+  CHECK(monitor.evaluate(0.005) == robot::PositionErrorState::WithinTolerance);
+  CHECK(monitor.evaluate(0.1) == robot::PositionErrorState::Tracking);
+  CHECK(monitor.evaluate(-0.6) == robot::PositionErrorState::FollowingError);
+}
 }  // namespace
 
 int main() {
@@ -241,7 +346,11 @@ int main() {
   testAs5600InitializationAndWraparound();
   testAs5600OffsetDirectionAndInvalidData();
   testAs5600Calibration();
-  if (failures == 0) std::cout << "All Phase 1 and Phase 2 host tests passed\n";
+  testVelocityAccelerationLimiter();
+  testVelocityPidLawAndAntiWindup();
+  testStepDirMotorAndJointController();
+  if (failures == 0)
+    std::cout << "All Phase 1, Phase 2, and Phase 3 host tests passed\n";
   return failures == 0 ? 0 : 1;
 }
 

@@ -47,5 +47,12 @@ class IPulseGenerator {
   virtual bool enabled() const = 0;
 };
 
+class IGpio {
+ public:
+  virtual ~IGpio() = default;
+  virtual bool configureOutput(int gpio, bool initial_high) = 0;
+  virtual bool write(int gpio, bool high) = 0;
+};
+
 }  // namespace robot
 

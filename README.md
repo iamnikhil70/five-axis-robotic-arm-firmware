@@ -5,6 +5,11 @@ provides the portable core and safe-disabled controller targets. Phase 2 adds a
 portable AS5600/TCA9548A encoder subsystem with host tests. It does **not**
 provide commissioned motor control.
 
+Phase 3 adds portable STEP/DIR conversion, joint velocity control, filtered PID,
+velocity/acceleration limiting, following-error monitoring, and an ESP32 RMT
+pulse backend. See [docs/motor-control.md](docs/motor-control.md). All motor
+configuration remains invalid-by-default and no physical motor test is claimed.
+
 ## Safety and scope
 
 All motor outputs remain disabled. GPIO assignments, motor/driver data, transmission ratios, mechanical limits, encoder offsets, CAN wiring, and wrist differential coefficients are unresolved placeholders. A successful compile or host test is not a hardware test. CAN STOP is not a certified emergency stop; independent physical emergency-stop and power/driver isolation are required.
@@ -63,6 +68,7 @@ The proposed contract is Classical CAN 2.0A, 11-bit identifiers, payloads up to 
 | Wrist differential mapper | Yes | Host: yes | Yes | Math only | No | Measured matrix and offsets |
 | Hardware interfaces/mocks | Yes | Host: yes | Yes | Mock behavior only | No | ESP32 backends |
 | AS5600/TCA9548A subsystem | Yes | Host and all ESP32 targets: yes | Yes | I2C mocks only | No | GPIO/channel assignment and physical validation |
+| STEP/DIR and joint controller | Yes | Host and all ESP32 targets: yes | Yes | GPIO/pulse mocks only | No | Final motor data, pins, limits, tuning and commissioning |
 | Controller entry points | Safe-disabled stubs | All three placeholder targets pass | Bootstrap gating host-tested | No | No | Board, GPIO, TWAI/RMT/encoder integration |
 | Trajectory/kinematics/ROS | No | No | No | No | No | Later phases |
 
