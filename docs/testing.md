@@ -1,0 +1,20 @@
+# Build and test procedure
+
+## Host tests
+
+Run `./scripts/run-host-tests.sh`. It compiles one C++17 executable with strict warnings and tests:
+
+- little-endian byte layout and negative two's-complement values;
+- signed minima/maxima, saturation and reserved sentinel avoidance;
+- wrong DLC/ID, extended/remote frames, reserved bytes and protocol versions;
+- known/unknown robot states and fault codes;
+- default-invalid and valid PID/joint configuration behavior;
+- safe bootstrap with output disable before configuration checks;
+- mock interfaces, PID output saturation and configurable differential math.
+
+These tests do not simulate mechanics, bus timing, ESP32 peripherals, electrical behavior or safety hardware.
+
+## Firmware builds
+
+Use `pio run -e master`, `pio run -e arm_node`, and `pio run -e wrist_node`. A build only proves compilation for the selected placeholder PlatformIO board/framework. It does not verify pins, peripherals, timing or motion safety.
+

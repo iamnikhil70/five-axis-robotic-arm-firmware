@@ -1,6 +1,8 @@
 # Architecture and implementation plan
 
-**Status:** planning baseline only. No firmware modules have been implemented, compiled, simulated, or tested in this repository yet.
+**Status:** Phase 1 portable foundation implemented, host-tested, and compiled
+for the placeholder ESP32 board. Simulation and hardware tests remain unverified;
+see `implementation-status.md`.
 
 ## 1. Repository inspection
 
@@ -9,7 +11,9 @@ The reference repository is [iamnikhil70/ros2-robotic-arm-simulation](https://gi
 - A ROS 2 Humble one-joint simulation. The publisher sends Float64 radians to /joint1/command every four seconds; the simulator publishes /joint_states using a first-order response with K=2.0 and dt=0.02 s.
 - An ESP32 TWAI dual-stepper bench controller. Its README reports CAN at 250 kbit/s, CAN ID 0x100, one-byte fixed commands, two TB6600-class drivers, 1/16 microstepping, and synchronized two-motor moves. The firmware uses blocking delayMicroseconds loops. These are statements in the source repository; they have not been independently reproduced during this inspection.
 
-This new repository has no source firmware yet. The attached specification is treated as the proposed target contract, with unspecified hardware values left configurable.
+The repository began with no source firmware. Phase 1 now implements a proposed,
+versioned portable contract while leaving unspecified hardware values invalid by
+default and configurable.
 
 ## 2. Proposed architecture
 
@@ -72,12 +76,12 @@ Do not encode placeholder values as verified. Before hardware integration, obtai
 
 After each phase, build affected targets, run relevant tests, update docs, and report unverified items. Never infer hardware success from compilation or simulation.
 
-## 6. Initial status
+## 6. Current status
 
 | Area | Implemented | Compiled | Unit-tested | Simulated | Hardware-tested | Pending |
 |---|---:|---:|---:|---:|---:|---:|
 | Repository and planning docs | Yes | N/A | N/A | N/A | N/A | Hardware reconciliation |
-| Controller firmware | No | No | No | No | No | All implementation |
-| CAN protocol | No | No | No | No | No | Confirm bitrate, IDs, timing |
-| Motion and safety logic | No | No | No | No | No | Implement and validate |
+| Controller firmware | Safe-disabled stubs | Three placeholder targets pass | Bootstrap only | No | No | Hardware backends and commissioning |
+| CAN protocol | Proposed v1 codecs | Host: yes | Yes | No | No | Confirm bitrate, IDs, timing and remaining frames |
+| Motion and safety logic | PID primitive and init gating only | Host: yes | Yes | Mocks only | No | Full loops, safety chain and validation |
 | ROS 2 integration | No | N/A | No | Existing one-joint source only | Not verified here | Define bridge contract |
