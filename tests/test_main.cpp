@@ -5,6 +5,7 @@
 
 #include "robot/can_protocol.hpp"
 #include "robot/as5600.hpp"
+#include "robot/arm_controller.hpp"
 #include "robot/config.hpp"
 #include "robot/encoder_layout.hpp"
 #include "robot/mocks.hpp"
@@ -95,6 +96,17 @@ void testSyncAndFault() {
   CHECK(robot::can::decodeJointFeedback(feedback, robot::JointId::J5, feedback_out) == robot::can::DecodeStatus::Ok);
   CHECK(feedback_out.position_urad == -1 && feedback_out.velocity_mrad_s == -2 && feedback_out.status == 0x80);
   CHECK(robot::can::decodeJointFeedback(feedback, robot::JointId::J4, feedback_out) == robot::can::DecodeStatus::WrongId);
+
+  const auto heartbeat = robot::can::encodeHeartbeat(
+      {robot::NodeId::Arm, robot::RobotState::Active,
+       robot::FaultCode::None, 1234});
+  robot::can::HeartbeatPayload heartbeat_out{};
+  CHECK(robot::can::decodeHeartbeat(heartbeat, robot::NodeId::Arm,
+                                    heartbeat_out) == robot::can::DecodeStatus::Ok);
+  CHECK(heartbeat_out.state == robot::RobotState::Active &&
+        heartbeat_out.uptime_ms == 1234);
+  CHECK(robot::can::decodeStop(robot::can::encodeStop()) ==
+        robot::can::DecodeStatus::Ok);
 }
 
 void testConfigAndSafeBootstrap() {
@@ -334,6 +346,171 @@ void testStepDirMotorAndJointController() {
   CHECK(monitor.evaluate(0.1) == robot::PositionErrorState::Tracking);
   CHECK(monitor.evaluate(-0.6) == robot::PositionErrorState::FollowingError);
 }
+
+robot::ArmNodeConfig validArmConfig() {
+  robot::ArmNodeConfig config{};
+  for (std::size_t i = 0; i < robot::kArmJointCount; ++i) {
+    config.joints[i] = validJointConfig();
+    config.joints[i].id = static_cast<robot::JointId>(i);
+    config.joints[i].step_gpio = 20 + static_cast<int>(i) * 3;
+    config.joints[i].direction_gpio = 21 + static_cast<int>(i) * 3;
+    config.joints[i].enable_gpio = 22 + static_cast<int>(i) * 3;
+    config.joints[i].encoder_bus_channel = static_cast<int>(i);
+    config.joints[i].max_acceleration_rad_s2 =
+        10.0 * static_cast<double>(i + 1);
+  }
+  config.can_bitrate = 500000;
+  config.communication_timeout_us = 50000;
+  config.feedback_period_us = 10000;
+  config.heartbeat_period_us = 20000;
+  return config;
+}
+
+robot::StepDirConfig motorConfig(const robot::JointConfig& joint) {
+  return {joint.direction_gpio, joint.enable_gpio, joint.direction_inverted,
+          joint.enable_active_low, joint.motor_step_angle_deg,
+          joint.microsteps, joint.gear_ratio, joint.max_step_rate_hz};
+}
+
+struct ArmFixture {
+  ArmFixture()
+      : config(validArmConfig()),
+        motor0(gpio0, pulse0, motorConfig(config.joints[0])),
+        motor1(gpio1, pulse1, motorConfig(config.joints[1])),
+        motor2(gpio2, pulse2, motorConfig(config.joints[2])),
+        controller0(config.joints[0], motor0),
+        controller1(config.joints[1], motor1),
+        controller2(config.joints[2], motor2),
+        encoder_ptrs{{&encoders[0], &encoders[1], &encoders[2]}},
+        controller_ptrs{{&controller0, &controller1, &controller2}},
+        arm(config, clock, can, encoder_ptrs, controller_ptrs) {}
+
+  void queueReferences(double j1, double j2, double j3) {
+    can.received.push_back(robot::can::encodeJointCommand(
+        robot::JointId::J1, static_cast<std::int64_t>(j1 * 1000000.0), 0, 0));
+    can.received.push_back(robot::can::encodeJointCommand(
+        robot::JointId::J2, static_cast<std::int64_t>(j2 * 1000000.0), 0, 0));
+    can.received.push_back(robot::can::encodeJointCommand(
+        robot::JointId::J3, static_cast<std::int64_t>(j3 * 1000000.0), 0, 0));
+  }
+
+  void activate() {
+    can.received.push_back(
+        robot::can::encodeStateCommand(robot::RobotState::Ready));
+    can.received.push_back(
+        robot::can::encodeStateCommand(robot::RobotState::Active));
+    arm.tick();
+  }
+
+  robot::ArmNodeConfig config;
+  robot::mock::Clock clock;
+  robot::mock::CanBus can;
+  std::array<robot::mock::Encoder, 3> encoders;
+  robot::mock::Gpio gpio0, gpio1, gpio2;
+  robot::mock::PulseGenerator pulse0, pulse1, pulse2;
+  robot::StepDirMotor motor0, motor1, motor2;
+  robot::JointController controller0, controller1, controller2;
+  std::array<robot::IEncoder*, 3> encoder_ptrs;
+  std::array<robot::JointController*, 3> controller_ptrs;
+  robot::ArmController arm;
+};
+
+void testArmThreeAxisOperationAndTelemetry() {
+  ArmFixture fixture;
+  CHECK(fixture.arm.begin());
+  CHECK(fixture.arm.state() == robot::RobotState::Disabled);
+  fixture.queueReferences(0.1, 0.2, 0.3);
+  fixture.activate();
+  CHECK(fixture.arm.state() == robot::RobotState::Active);
+  fixture.encoders[0].position_rad = 0.01;
+  fixture.encoders[1].position_rad = 0.02;
+  fixture.encoders[2].position_rad = 0.03;
+  fixture.clock.advance(10000);
+  fixture.arm.tick();
+  CHECK(fixture.pulse0.enabled() && fixture.pulse1.enabled() &&
+        fixture.pulse2.enabled());
+  CHECK(fixture.pulse0.rate_hz != fixture.pulse1.rate_hz &&
+        fixture.pulse1.rate_hz != fixture.pulse2.rate_hz);
+
+  int feedback_count = 0;
+  std::array<std::int32_t, 3> feedback_positions{};
+  for (const auto& frame : fixture.can.transmitted) {
+    if (frame.id >= robot::can::jointFeedbackId(robot::JointId::J1) &&
+        frame.id <= robot::can::jointFeedbackId(robot::JointId::J3)) {
+      const auto index = static_cast<std::size_t>(
+          frame.id - robot::can::jointFeedbackId(robot::JointId::J1));
+      robot::can::JointFeedbackPayload feedback{};
+      CHECK(robot::can::decodeJointFeedback(
+                frame, static_cast<robot::JointId>(index), feedback) ==
+            robot::can::DecodeStatus::Ok);
+      feedback_positions[index] = feedback.position_urad;
+      ++feedback_count;
+    }
+  }
+  CHECK(feedback_count == 3);
+  CHECK(feedback_positions[0] == 10000 && feedback_positions[1] == 20000 &&
+        feedback_positions[2] == 30000);
+  fixture.clock.advance(10000);
+  fixture.arm.tick();
+  bool heartbeat_seen = false;
+  for (const auto& frame : fixture.can.transmitted) {
+    if (frame.id == robot::can::heartbeatId(robot::NodeId::Arm)) {
+      robot::can::HeartbeatPayload heartbeat{};
+      CHECK(robot::can::decodeHeartbeat(frame, robot::NodeId::Arm, heartbeat) ==
+            robot::can::DecodeStatus::Ok);
+      CHECK(heartbeat.state == robot::RobotState::Active);
+      heartbeat_seen = true;
+    }
+  }
+  CHECK(heartbeat_seen);
+  fixture.can.received.push_back(robot::can::encodeStop());
+  fixture.arm.tick();
+  CHECK(fixture.arm.state() == robot::RobotState::Disabled);
+  CHECK(!fixture.pulse0.enabled() && !fixture.pulse1.enabled() &&
+        !fixture.pulse2.enabled());
+}
+
+void testArmTimeoutAndFollowingErrorFaults() {
+  ArmFixture timeout_fixture;
+  CHECK(timeout_fixture.arm.begin());
+  timeout_fixture.queueReferences(0.1, 0.1, 0.1);
+  timeout_fixture.activate();
+  timeout_fixture.clock.advance(50001);
+  timeout_fixture.arm.tick();
+  CHECK(timeout_fixture.arm.state() == robot::RobotState::Fault);
+  CHECK(timeout_fixture.arm.fault() == robot::FaultCode::CanTimeout);
+  CHECK(!timeout_fixture.pulse0.enabled() && !timeout_fixture.pulse1.enabled() &&
+        !timeout_fixture.pulse2.enabled());
+
+  ArmFixture following_fixture;
+  CHECK(following_fixture.arm.begin());
+  following_fixture.queueReferences(0.1, 0.6, 0.1);
+  following_fixture.activate();
+  following_fixture.clock.advance(10000);
+  following_fixture.arm.tick();
+  CHECK(following_fixture.arm.state() == robot::RobotState::Fault);
+  CHECK(following_fixture.arm.fault() == robot::FaultCode::FollowingError);
+  bool fault_seen = false;
+  for (const auto& frame : following_fixture.can.transmitted) {
+    if (frame.id == robot::can::faultId(robot::NodeId::Arm)) fault_seen = true;
+  }
+  CHECK(fault_seen);
+
+  ArmFixture limit_fixture;
+  CHECK(limit_fixture.arm.begin());
+  limit_fixture.queueReferences(0.1, 3.0, 0.1);
+  limit_fixture.arm.tick();
+  CHECK(limit_fixture.arm.fault() == robot::FaultCode::LimitActive);
+
+  ArmFixture encoder_fixture;
+  CHECK(encoder_fixture.arm.begin());
+  encoder_fixture.queueReferences(0.1, 0.1, 0.1);
+  encoder_fixture.activate();
+  encoder_fixture.encoders[2].read_result = false;
+  encoder_fixture.clock.advance(10000);
+  encoder_fixture.arm.tick();
+  CHECK(encoder_fixture.arm.fault() == robot::FaultCode::EncoderInvalid);
+}
 }  // namespace
 
 int main() {
@@ -349,8 +526,10 @@ int main() {
   testVelocityAccelerationLimiter();
   testVelocityPidLawAndAntiWindup();
   testStepDirMotorAndJointController();
+  testArmThreeAxisOperationAndTelemetry();
+  testArmTimeoutAndFollowingErrorFaults();
   if (failures == 0)
-    std::cout << "All Phase 1, Phase 2, and Phase 3 host tests passed\n";
+    std::cout << "All Phase 1 through Phase 4 host tests passed\n";
   return failures == 0 ? 0 : 1;
 }
 

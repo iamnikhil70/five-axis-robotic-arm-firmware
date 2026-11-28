@@ -53,6 +53,12 @@ struct FaultPayload {
   NodeId node;
   std::int32_t detail;
 };
+struct HeartbeatPayload {
+  NodeId node;
+  RobotState state;
+  FaultCode fault;
+  std::uint32_t uptime_ms;
+};
 
 constexpr std::uint16_t jointCommandId(JointId joint) {
   return static_cast<std::uint16_t>(Id::JointCommandBase) +
@@ -211,6 +217,44 @@ inline DecodeStatus decodeStateCommand(const CanFrame& frame, RobotState& state)
   if (!isValidRobotState(candidate)) return frame.data[0] == 0xFF
       ? DecodeStatus::ReservedValue : DecodeStatus::InvalidValue;
   state = candidate;
+  return DecodeStatus::Ok;
+}
+
+inline CanFrame encodeStop() {
+  CanFrame frame{};
+  frame.id = static_cast<std::uint16_t>(Id::Stop);
+  frame.dlc = 0;
+  return frame;
+}
+
+inline DecodeStatus decodeStop(const CanFrame& frame) {
+  DecodeStatus status{};
+  return validDataFrame(frame, static_cast<std::uint16_t>(Id::Stop), 0, status)
+             ? DecodeStatus::Ok
+             : status;
+}
+
+inline CanFrame encodeHeartbeat(const HeartbeatPayload& value) {
+  CanFrame frame{};
+  frame.id = heartbeatId(value.node);
+  frame.dlc = 8;
+  frame.data[0] = static_cast<std::uint8_t>(value.node);
+  frame.data[1] = static_cast<std::uint8_t>(value.state);
+  putU16(frame.data.data() + 2, static_cast<std::uint16_t>(value.fault));
+  putU32(frame.data.data() + 4, value.uptime_ms);
+  return frame;
+}
+
+inline DecodeStatus decodeHeartbeat(const CanFrame& frame, NodeId expected_node,
+                                    HeartbeatPayload& value) {
+  DecodeStatus status{};
+  if (!validDataFrame(frame, heartbeatId(expected_node), 8, status)) return status;
+  const auto node = static_cast<NodeId>(frame.data[0]);
+  const auto state = static_cast<RobotState>(frame.data[1]);
+  const auto fault = static_cast<FaultCode>(getU16(frame.data.data() + 2));
+  if (node != expected_node || !isValidRobotState(state) || !isKnownFault(fault))
+    return DecodeStatus::InvalidValue;
+  value = {node, state, fault, getU32(frame.data.data() + 4)};
   return DecodeStatus::Ok;
 }
 

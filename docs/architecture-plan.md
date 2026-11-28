@@ -11,6 +11,11 @@ The Phase 3 STEP/DIR, RMT pulse-generation, joint PID, limiting, and
 following-error primitives are implemented and mock-tested. Motor hardware and
 closed-loop physical behavior remain untested.
 
+The Phase 4 J1–J3 arm scheduler, state machine, CAN supervision/telemetry, and
+fault handling are implemented and three-axis mock-tested. The high-frequency
+loops are local and nonblocking. Physical CAN, encoder, motor, and simultaneous
+motion behavior remain untested.
+
 ## 1. Repository inspection
 
 The reference repository is [iamnikhil70/ros2-robotic-arm-simulation](https://github.com/iamnikhil70/ros2-robotic-arm-simulation). Its README and selected source files describe two separate milestones:

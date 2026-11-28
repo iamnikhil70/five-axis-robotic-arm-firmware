@@ -1,4 +1,4 @@
-# Phase 1 through Phase 3 implementation status
+# Phase 1 through Phase 4 implementation status
 
 Evidence recorded on 2026-11-28:
 
@@ -14,11 +14,14 @@ Evidence recorded on 2026-11-28:
 | STEP/DIR motor abstraction | Yes | Host and ESP32 targets pass | Pass | Mock GPIO/pulses only | Not run | Pins, driver timing/polarity, motor data |
 | RMT pulse generator | Yes, nonblocking adapter | ESP32 targets pass | Portable interface mocked | No timing simulation | Not run | Board-specific rate/timing verification |
 | Joint PID and motion limits | Yes | Host and ESP32 targets pass | Pass | Mathematical/mock only | Not run | Per-joint gains, limits and commissioning |
+| J1–J3 arm scheduler/state machine | Yes | Host and ESP32 targets pass | Pass | Three-axis mocks only | Not run | Wire verified hardware and commission |
+| Arm CAN references/telemetry/faults | Yes | Host and ESP32 targets pass | Pass | Mock CAN only | Not run | Resolve bitrate/ID conflict and bus-test |
+| ESP32 TWAI adapter | Yes, 11-bit/250/500 kbit/s | arm target passes | Host interface mocked | No bus simulation | Not run | Pins, transceiver, termination and timing |
 | Initialization gating | Yes, shared logic and disabled stubs | Pass on host | Pass | Mock-only | Not run | Hardware safety chain and homing |
 | ESP32 targets | Three environments/entry points | PlatformIO 6.2.0: all pass for placeholder `esp32dev` | N/A | No | Not run | Select exact boards and implement backends |
 | Trajectory, kinematics, ROS bridge | No | No | No | No | No | Later phases |
 
-Host command result: `./scripts/run-host-tests.sh` → `All Phase 1, Phase 2, and Phase 3 host tests passed` (exit 0).
+Host command result: `./scripts/run-host-tests.sh` → `All Phase 1 through Phase 4 host tests passed` (exit 0).
 
 Firmware command result: `pio run -e master -e arm_node -e wrist_node` with
 PlatformIO 6.2.0 / Espressif32 8.0.0 → master SUCCESS, arm_node SUCCESS,

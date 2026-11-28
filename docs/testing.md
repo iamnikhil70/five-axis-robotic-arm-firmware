@@ -18,6 +18,9 @@ Run `./scripts/run-host-tests.sh`. It compiles one C++17 executable with strict 
 - the specified joint velocity PID law, filtering, saturation and anti-windup;
 - STEP/DIR polarity, enable safety, gear/microstep conversion and rate rejection;
 - position tolerance, maximum following error, and fault-driven disable behavior.
+- simultaneous independent J1–J3 scheduling and pulse commands;
+- arm state transitions, references, feedback, heartbeat, STOP-compatible codec;
+- CAN timeout, following-error, joint-limit, and encoder-failure shutdown.
 
 These tests do not simulate mechanics, bus timing, ESP32 peripherals, electrical behavior or safety hardware.
 

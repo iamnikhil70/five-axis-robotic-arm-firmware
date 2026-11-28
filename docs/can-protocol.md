@@ -11,11 +11,11 @@ The proposed bitrate is 500 kbit/s and ID `0x100` is SYNC. The reference bench f
 | ID/range | Name | Status |
 |---|---|---|
 | `0x100` | SYNC | Proposed; conflicts with legacy motor command |
-| `0x101` | STOP | Reserved for later safety handling |
+| `0x101` | STOP | Zero-length data frame; implemented in arm controller |
 | `0x110` | STATE_COMMAND | Implemented codec |
 | `0x200`-`0x204` | JOINT_COMMAND J1-J5 | Implemented codec |
 | `0x280`-`0x284` | JOINT_FEEDBACK J1-J5 | Implemented codec; transport use pending |
-| `0x301`-`0x303` | HEARTBEAT master/arm/wrist | Allocated; handling pending |
+| `0x301`-`0x303` | HEARTBEAT master/arm/wrist | Codec implemented; arm transmission implemented |
 | `0x381`-`0x383` | FAULT master/arm/wrist | Implemented codec |
 
 Ranges and payloads beyond SYNC are versioned proposed values because no standalone specification file exists in the repository. They require project-owner review before hardware integration.
@@ -29,6 +29,8 @@ Ranges and payloads beyond SYNC are versioned proposed values because no standal
 | JOINT_COMMAND | 8 | `0..3` position µrad `int32`; `4..5` velocity mrad/s `int16`; `6` flags; `7` reserved `0xFF` |
 | JOINT_FEEDBACK | 8 | `0..3` position µrad `int32`; `4..5` velocity mrad/s `int16`; `6` status; `7` reserved `0xFF` |
 | FAULT | 8 | `0..1` `FaultCode`; `2` `RobotState`; `3` `NodeId`; `4..7` signed detail `int32` |
+| HEARTBEAT | 8 | `0` `NodeId`; `1` `RobotState`; `2..3` `FaultCode`; `4..7` uptime ms `uint32` |
+| STOP | 0 | No payload |
 
 Physical values are converted before encoding: radians × 1,000,000 for position and rad/s × 1,000 for velocity. The current low-level encoder accepts integer scaled values so rounding policy remains an application concern.
 
