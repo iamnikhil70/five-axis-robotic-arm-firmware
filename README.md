@@ -79,3 +79,7 @@ The proposed contract is Classical CAN 2.0A, 11-bit identifiers, payloads up to 
 | Trajectory/kinematics/ROS | No | No | No | No | No | Later phases |
 
 Detailed evidence and limitations are recorded in [docs/implementation-status.md](docs/implementation-status.md). The architecture and phase boundaries remain in [docs/architecture-plan.md](docs/architecture-plan.md).
+
+## Hardware commissioning (December 2026)
+
+Standalone Arduino bench sketches and user-reported commissioning observations are in [bench/](bench/README.md) and [the commissioning log](docs/hardware-commissioning-dec-2026.md). CAN status reception and initial individual motor rotation were observed, but wrist stalls and gripper H-bridge operation remain unresolved. Production targets remain safe-disabled.
